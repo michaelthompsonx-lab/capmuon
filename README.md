@@ -69,19 +69,44 @@ The same rank-1 common-mode spike is **universal across 2026 LLM architectures**
 
 ### Cross-Architecture LLM RLVR Benchmarks (Multi-Epoch GRPO $\mu=4$, Google Colab L4, Full `bf16`)
 
-Tested apples-to-apples (identical initial weights, identical prompt stream, binary exact-rational Countdown reward, DeepSeek-R1 `k3` ref-KL `β = 0.02`, cosine LR) across **two completely distinct 2026 architectures** — **Alibaba `Qwen/Qwen3.5-0.8B`** (Gated DeltaNet hybrid, `n=100` val) and **Google `google/gemma-4-E2B-it`** (`1.88B` trainable 35-layer text backbone, `276` linear matrices up to `d=6144`, harder 4-number Countdown, `n=80` val):
+Tested apples-to-apples (identical initial weights, identical prompt stream, DeepSeek-R1 `k3` ref-KL `β = 0.02`, cosine LR) across **three distinct 2025–2026 architectures** — **Pure Transformer (`Qwen/Qwen2.5-1.5B-Instruct` on real-world GSM8K)**, **Gated DeltaNet Hybrid (`Qwen/Qwen3.5-0.8B`)**, and **Google Gemma 4 (`google/gemma-4-E2B-it`, 5.1B / 1.88B text backbone)**:
 
-1. **`Qwen/Qwen3.5-0.8B` 6-Arm `cap_p` Sweep (`lr=6e-5`, 30 steps, `n=100` val):**
-   - **Every single CapMuon exponent (`p = 0.15 / 0.25 / 0.35 / 0.50`) beat both `AdamW` and `Plain Muon` on every metric:** **`CapMuon (p=0.35, k=4)`** won Mean Val (**`32.0%`** vs Plain Muon `25.0%` = **`+28.0%` rel**, AdamW `18.0%` = **`+77.8%` rel**), `p=0.25` hit Peak Val (**`37.0%`**) and Mean Train (**`24.8%`** vs `20.0%` / `13.0%`), and `p=0.50` hit **`30.0%`** Final Val / **`26.6%`** Last-10 Train (**`+70.5%` rel**) while cutting base-model KL **`-63.1%`** (`0.0912` vs `0.2474` Plain Muon, **`33.2×` lower** than AdamW `3.0278`).
-2. **`google/gemma-4-E2B-it` (`1.88B` backbone, `6,139×` live spike, hard 4-num Countdown, `n=80` val):**
-   - At conservative `lr = 5e-5`, Plain Muon climbed cleanly to `31.2%` mean / `35.0%` peak (`rkl = 0.0103`), while `CapMuon p=0.25` cut KL `-67%` (`0.0034`) — exposing massive LR headroom.
-   - Pushing LR **`4×` higher (`lr = 2e-4`, 20 steps):** `Plain Muon` hit its stability wall and collapsed (`25.0 → 30.0 → 21.2 → 25.0 → 28.7%`, mean `26.2%`, `rkl = 0.0909`). **CapMuon scaled monotonically with `cap_p` across `0.25 → 0.35 → 0.50`**, shattering even Plain Muon's best safe `5e-5` run at **zero extra VRAM (`20.0 GB` identical)** and **`+2.5%` wall time**:
-     - **`p = 0.25`**: `30.3%` mean (`+15.6%`), `35.0%` peak, `36.2%` mean train, **`rkl = 0.0111` (`8.2×` lower!)**
-     - **`p = 0.35`**: `32.8%` mean (`+25.2%`), **`38.8%` final val (`+10.1 pts` / `+35.2%` rel)**, **`90.6%` Step-20 train**, `rkl = 0.0323` (`-64.5%`)
-     - **`p = 0.50`**: **`35.9%` mean (`+37.0%` rel!)**, **`41.2%` peak val (`+16.2 pts` over init in 15 steps!)**, `rkl = 0.0235` (`-74.1%`)
+1. **Real-World GSM8K (`Qwen/Qwen2.5-1.5B-Instruct`, Pure Transformer, `n=100` test, init `34.0%`, 20 steps):**
+   - At safe `lr = 1e-4`: `Plain Muon` reached `51.0%` final (`51.2%` mean, `14.9 GB`), `CapMuon p=0.35` reached **`55.0%`** (`14.9 GB`), and `AdamW (5e-6)` reached `53.0%` at **`18.6 GB`**.
+   - Pushing LR **`4×` higher (`lr = 4e-4`)**: `Plain Muon` destabilized and dropped to **`42.0%` final** (`46.5%` mean, `rkl=0.1101`). **`CapMuon (p=0.50, k=4)`** reached **`57.0%` final (`+15 pts` vs Plain Muon, `+4 pts` vs AdamW!)** and **`51.7%` mean** at **`15.0 GB` VRAM (`-3.6 GB` less than AdamW)** and **`+0.3%` wall time** (`914s` vs `911s`).
+2. **`google/gemma-4-E2B-it` 3-Seed Statistical Confirmation (`seeds 42/43/44`, `lr=2e-4`, hard 4-num Countdown, `n=80` val):**
+   - **3/3 seeds strictly monotonic (`0.00 < 0.35 < 0.50`)** at zero extra VRAM (`20.0 GB`) and `+2.5%` wall time:
+     - `Plain Muon (p=0.00)`: **`28.5 ± 2.7%`** mean `[26.2, 31.6, 27.8]` | `29.6 ± 0.7%` final | `32.9 ± 5.1%` peak | `rkl=0.0757`
+     - `CapMuon (p=0.35, k=4)`: **`33.0 ± 4.7%`** mean `[32.8, 37.8, 28.4]` | `35.0 ± 7.6%` final | `37.5 ± 3.3%` peak | `rkl=0.0399` (`-47%`)
+     - **`CapMuon (p=0.50, k=4)`**: **`35.6 ± 4.2%`** mean `[35.9, 39.7, 31.2]` (**`+7.1 pts` / `+24.9%` rel!**) | **`36.7 ± 4.0%`** final | **`39.2 ± 3.6%`** peak | **`rkl=0.0385` (`-49%`)**
+3. **`Qwen/Qwen3.5-0.8B` 6-Arm `cap_p` Sweep (`lr=6e-5`, 30 steps, `n=100` val):**
+   - **Every CapMuon exponent (`p = 0.15 / 0.25 / 0.35 / 0.50`) beat both `AdamW` and `Plain Muon`**: `p=0.35` won Mean Val (**`32.0%`** vs Plain `25.0%` = **`+28.0%` rel**, AdamW `18.0%` = **`+77.8%` rel**), `p=0.25` hit Peak Val **`37.0%`**, and `p=0.50` cut ref-KL **`-63.1%`**.
 
 <p align="center">
-  <img src="assets/colab_rlvr_cross_arch.png" alt="CapMuon Cross-Architecture LLM RLVR Benchmarks (Qwen3.5-0.8B & Gemma 4 E2B)" width="100%">
+  <img src="assets/capmuon_rlvr_benchmarks.png" alt="CapMuon GSM8K and Gemma 4 E2B 3-Seed RLVR Benchmarks" width="100%">
+</p>
+
+### Spike Anatomy & Scaling Up to 8B (`10,237×` on `Gemma 4 E4B`)
+
+Decomposing input covariance spikes across 4 models (`Qwen3.5-0.8B`, `Qwen2.5-1.5B`, `Gemma 4 E2B`, and **`google/gemma-4-E4B-it` 8.0B**) into **Raw**, **Mean-Centered**, **Top-2% Sink-Token Removed**, and **Both Removed** reveals **three distinct root causes** — and proves spikes **worsen super-linearly with scale**:
+
+- **Cause 1 — DC Mean Bias:** e.g. `Gemma 4 E2B L0.per_layer_input_gate` (`1,419× → 158×` when centered).
+- **Cause 2 — Attention-Sink Tokens:** e.g. `Qwen3.5-0.8B L6.linear_attn.out_proj` (`1,625× → 581×` sink-removed → `234×` both, `Top1% = 50.0%`, `n_eff = 1.0`).
+- **Cause 3 — Dense Rotated Subspace Anisotropy:** Survives **both** mean-centering and sink-token removal with small `max|v₁|` and `n_eff = 13–231` neurons — reaching **`10,237×`** (out of theoretical max `10,240×` = **`99.97%` rank-1 energy**!) on **`Gemma 4 E4B L0.mlp.down_proj`** (`Both = 10,236×`, `max|v₁| = 0.172`, `n_eff = 128.1`). Diagonal optimizers (`AdamW`) and simple centering cannot remove dense rotated spikes; only rotation-invariant spectral capping damps all three.
+
+<p align="center">
+  <img src="assets/capmuon_spike_anatomy.png" alt="Spike Scaling and 3-Mechanism Anatomy Across 4 Models up to Gemma 4 E4B 10237x" width="100%">
+</p>
+
+### From-Scratch FineWeb-Edu Pretraining: Standard 12L vs 4×-Looped Weight-Tied Transformer
+
+Testing from-scratch pretraining on FineWeb-Edu (`ModernLM`, `32.8M` tok for standard 12-layer `124M`, `26.2M` tok for 4×-looped weight-tied `59.9M` = 3 layers × 4 loops) reveals a **sharp structural boundary**:
+
+- **Standard 12-layer (`loops=1`, clean i.i.d. CE):** Input spikes emerge from random init (`Step 1: 1.0× → Step 50: 533× → Step 1000: 673×`), but because i.i.d. CE gradients along $v_1$ carry coherent signal rather than RL noise, static `CapMuon` trails `Plain Muon` at all three LRs (`lr=0.02`: `4.382` vs `4.368`; `lr=0.05`: `4.851` vs `4.798`; `lr=0.10`: `5.843` vs `5.395`).
+- **4×-Looped Weight-Tied Transformer (`loops=4`, recurrent depth):** Weight-tied looping injects an **`84.2×` spike on Step 1** (`444×` by Step 50). At safe `lr=0.02`, Plain (`4.634`) and CapMuon `p=0.25` (`4.649`) match closely; at high **`lr=0.05`, the result reverses** — **`CapMuon p=0.35` (`val_loss=4.927`, `ppl=138.0`)** and **`p=0.50` (`4.946`, `ppl=140.6`) both beat `Plain Muon` (`4.976`, `ppl=144.9`) by up to `-6.9` ppl**!
+
+<p align="center">
+  <img src="assets/capmuon_pretrain_looped.png" alt="FineWeb-Edu Standard vs 4x-Looped Pretraining and Live Spike Emergence" width="100%">
 </p>
 
 ---

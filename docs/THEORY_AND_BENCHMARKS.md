@@ -207,6 +207,64 @@ Tested multi-epoch GRPO (`μ = 4`, 32 rollouts/step, binary verifiable Countdown
 
 **Key Takeaway:** Because Gemma 4's worst layer spike (`6,139×`) is `4.2×` larger than Qwen3.5-0.8B's (`1,451×`), Gemma 4 benefits from stronger damping (`p = 0.35–0.50` vs `p = 0.25–0.35` on Qwen3.5) — unlocking a **`4×` higher LR (`2e-4`)** that beats both matched-LR Plain Muon (`+37%` mean val) and Plain Muon's best conservative `5e-5` run (`41.2%` peak / `38.8%` final vs `35.0%` / `33.8%`), directly validating continuous sweepable `cap_p ∈ [0.0, 0.6]`.
 
+#### C. `google/gemma-4-E2B-it` 3-Seed Statistical Confirmation (`seeds 42/43/44`, `lr=2e-4`, `n=80` val)
+
+| Arm (`k=4`, `KL_BETA=0.02`) | Per-Seed Mean Val `[42, 43, 44]` | **Mean Val (`mean ± std`)** | **Final Val** | **Peak Val** | **Mean Train** | **Final `rkl`** |
+|---|---|---:|---:|---:|---:|---:|
+| `Plain Muon (p=0.00)` | `[26.2%, 31.6%, 27.8%]` | `28.5 ± 2.7%` | `29.6 ± 0.7%` | `32.9 ± 5.1%` | `26.1%` | `0.0757` |
+| `CapMuon (p=0.35, k=4)` | `[32.8%, 37.8%, 28.4%]` | `33.0 ± 4.7%` | `35.0 ± 7.6%` | `37.5 ± 3.3%` | **`34.1%`** | `0.0399` (`-47%`) |
+| **`CapMuon (p=0.50, k=4)`** | **`[35.9%, 39.7%, 31.2%]`** | **`35.6 ± 4.2%` (`+7.1 pts`)** | **`36.7 ± 4.0%`** | **`39.2 ± 3.6%`** | `33.1%` | **`0.0385` (`-49%`)** |
+
+*Every single seed (3/3) improved strictly monotonically `0.00 < 0.35 < 0.50`.*
+
+#### D. Real-World GSM8K (`Qwen/Qwen2.5-1.5B-Instruct`, Pure Transformer, `n=100` test, init `34.0%`, 20 steps)
+
+| Arm | LR | **Mean Test (`5–20`)** | **Final Test** | **Peak Test** | **Final `rkl`** | Peak VRAM | Wall Time |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `AdamW` | `5e-6` | `51.4%` | `53.0%` | `55.0%` | `0.0091` | `18.6 GB` | `848s` |
+| `Plain Muon (p=0.00)` | `1e-4` | `51.2%` | `51.0%` | `53.0%` | `0.0226` | `14.9 GB` | `909s` |
+| `CapMuon (p=0.35, k=4)` | `1e-4` | `51.5%` | `55.0%` | `55.0%` | `0.0110` | `14.9 GB` | `915s` |
+| `Plain Muon (p=0.00)` | `4e-4` | `46.5%` | `42.0%` *(crashed)* | `53.0%` | `0.1101` | `14.9 GB` | `911s` |
+| `CapMuon (p=0.35, k=4)` | `4e-4` | `45.8%` | `46.0%` | `48.0%` | `0.0411` (`-63%`) | `14.9 GB` | `775s` |
+| **`CapMuon (p=0.50, k=4)`** | **`4e-4`** | **`51.7%`** | **`57.0%` (`+15 pts`!)** | **`57.0%`** | `0.0563` (`-49%`) | **`15.0 GB` (`-3.6 GB`)** | **`914s` (`+0.3%`)** |
+
+<p align="center">
+  <img src="../assets/capmuon_rlvr_benchmarks.png" alt="CapMuon GSM8K and Gemma 4 E2B 3-Seed RLVR Benchmarks" width="100%">
+</p>
+
+### 5.6 4-Architecture Spike Anatomy & Scaling Up to 8B (`Gemma 4 E4B`: `10,237×`)
+
+| Model | Layer | `d` | **Raw** | **Centered** | **No-Sink (top 2%)** | **Both** | `max\|v₁\|` | `n_eff` | Root Cause |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `Gemma 4 E2B` (5.1B) | `L0.per_layer_input_gate` | `1536` | `1,419×` | `158×` | `1,419×` | `158×` | `0.73` | `2.1` | Cause 1: DC Mean Bias |
+| `Qwen3.5-0.8B` | `L6.linear_attn.out_proj` | `2048` | `1,625×` | `1,711×` | `581×` | `234×` | `1.00` | `1.0` | Cause 2: Attention-Sink Tokens (`50%` top-1 tok) |
+| `Qwen2.5-1.5B` | `L27.mlp.down_proj` | `8960` | `2,671×` | `1,611×` | `2,875×` | **`1,696×`** | `0.44` | `12.7` | Cause 3: Dense Rotated Subspace |
+| `Gemma 4 E2B` (5.1B) | `L8.mlp.down_proj` | `6144` | `3,628×` | `3,620×` | `2,649×` | **`2,612×`** | `0.99` | `1.0` | Cause 2+3: Massive Activation |
+| **`Gemma 4 E4B` (8.0B)** | **`L0.mlp.down_proj`** | **`10240`** | **`10,237×`** | **`10,236×`** | **`10,237×`** | **`10,236×`** | **`0.172`** | **`128.1`** | **Cause 3: 99.97% Rank-1 Dense Rotated Spike** |
+| **`Gemma 4 E4B` (8.0B)** | **`L16.mlp.down_proj`** | **`10240`** | **`9,773×`** | **`9,770×`** | **`9,741×`** | **`9,746×`** | **`0.220`** | **`77.8`** | **Cause 3: Dense Rotated Subspace** |
+
+<p align="center">
+  <img src="../assets/capmuon_spike_anatomy.png" alt="4-Architecture Spike Scaling and 3-Mechanism Anatomy" width="100%">
+</p>
+
+### 5.7 From-Scratch FineWeb-Edu Pretraining: Standard 12L vs 4×-Looped Weight-Tied Transformer
+
+| Architecture | Arm | `lr_muon` | Final `val_loss` | Perplexity | `max_lam` (Step 1 → End) | ms/step |
+|---|---|---:|---:|---:|---:|---:|
+| Standard 12L (`124M`, `32.8M` tok) | `adamw_1e3` / `adamw_2e3` | `1e-3` / `2e-3` | `5.0096` / `5.2432` | `149.8` / `189.3` | — | `1221` |
+| Standard 12L (`124M`) | **`muon_lr002_p000`** | `0.02` | **`4.3675`** | **`78.84`** | `1.0× → 673.4×` | `1326` |
+| Standard 12L (`124M`) | `cap_lr002_p025` / `p035` | `0.02` | `4.3821` / `4.4300` | `80.00` / `83.93` | `1.0× → 945× / 695×` | `1365` |
+| Standard 12L (`124M`) | `muon_lr005_p000` vs `cap_lr005_p035` | `0.05` | **`4.7976`** vs `4.8506` | **`121.2`** vs `127.8` | `1.0× → 703.7×` | `1277` / `1369` |
+| Standard 12L (`124M`) | `muon_lr010_p000` vs `cap_lr010_p050` | `0.10` | **`5.3954`** vs `5.8431` | **`220.4`** vs `344.9` | `1.0× → 560.4×` | `1270` / `1366` |
+| **4×-Looped** (`59.9M`, `3L×4`, `26.2M` tok) | `muon_lr002_p000` vs `cap_lr002_p025` | `0.02` | **`4.6340`** vs `4.6492` | **`102.9`** vs `104.5` | **`84.2×` (Step 1!) → `204×`** | `1261` / `1269` |
+| **4×-Looped** (`59.9M`, `3L×4`) | `muon_lr005_p000` | `0.05` | `4.9757` | `144.85` | — | `1216` |
+| **4×-Looped** (`59.9M`, `3L×4`) | **`cap_lr005_p035`** | **`0.05`** | **`4.9272`** | **`137.99` (`-6.9 ppl`!)** | `84.2× → 216.6×` | `1275` |
+| **4×-Looped** (`59.9M`, `3L×4`) | **`cap_lr005_p050`** | **`0.05`** | **`4.9461`** | **`140.63` (`-4.2 ppl`!)** | `84.2× → 250.7×` | `1275` |
+
+<p align="center">
+  <img src="../assets/capmuon_pretrain_looped.png" alt="FineWeb-Edu Standard vs 4x-Looped Pretraining" width="100%">
+</p>
+
 ---
 
 ## 6. Can Input Anisotropy Be Fixed Prior to the Optimizer? (Pre-Optimizer Ablation)
